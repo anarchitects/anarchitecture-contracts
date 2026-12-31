@@ -58,6 +58,49 @@ test('first release permits only the exact 0.0.1 specifier or the automatic init
 const workflow = YAML.parse(
   readFileSync('.github/workflows/publish.yml', 'utf8'),
 );
+
+test('only protected main pushes can use the Nx write token, scoped to Nx steps', () => {
+  const ci = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+  const trusted =
+    "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected";
+  assert.equal(ci.env.TRUSTED_PUSH, '${{ ' + trusted + ' }}');
+  assert.equal(ci.env.NX_NO_CLOUD, 'true');
+  assert.equal(ci.env.NX_COMMIT_SHA, '${{ github.sha }}');
+  assert.equal(ci.env.NX_CLOUD_ACCESS_TOKEN, undefined);
+  for (const job of Object.values(ci.jobs)) {
+    assert.deepEqual(job.environment, {
+      name: '${{ ' + trusted + " && 'nx-cloud-main' || 'ci-untrusted' }}",
+      deployment: false,
+    });
+    assert.equal(job.env?.NX_CLOUD_ACCESS_TOKEN, undefined);
+    const [checkout, verify] = job.steps;
+    assert.match(checkout.uses, /^actions\/checkout@/);
+    assert.equal(checkout.with.ref, undefined);
+    assert.equal(verify.run, 'test "$(git rev-parse HEAD)" = "$NX_COMMIT_SHA"');
+    for (const step of job.steps) {
+      if (!step.run?.includes('yarn nx ')) {
+        assert.equal(step.env?.NX_CLOUD_ACCESS_TOKEN, undefined);
+        continue;
+      }
+      assert.equal(
+        step.env.NX_CLOUD_ACCESS_TOKEN,
+        "${{ env.TRUSTED_PUSH == 'true' && secrets.NX_CLOUD_ACCESS_TOKEN || '' }}",
+      );
+      assert.equal(
+        step.env.NX_NO_CLOUD,
+        "${{ github.event_name != 'pull_request' && (env.TRUSTED_PUSH != 'true' || !secrets.NX_CLOUD_ACCESS_TOKEN) }}",
+      );
+    }
+  }
+});
+
+test('publication rebuilds without any Nx cache or CI write token', () => {
+  assert.equal(workflow.env.NX_NO_CLOUD, 'true');
+  assert.equal(workflow.env.NX_SKIP_NX_CACHE, 'true');
+  assert.equal(workflow.env.NX_CLOUD_DISTRIBUTED_EXECUTION, 'false');
+  assert.doesNotMatch(JSON.stringify(workflow), /NX_CLOUD_ACCESS_TOKEN/);
+});
+
 const resolveStep = workflow.jobs.publish.steps.find(
   (step) => step.id === 'release',
 );
