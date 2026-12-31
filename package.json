@@ -35,7 +35,7 @@
     "@nx/js": "23.3.0",
     "@sinclair/typebox": "0.34.41",
     "@types/semver": "^7",
-    "ajv": "8.17.1",
+    "ajv": "8.18.0",
     "ajv-formats": "3.0.1",
     "esbuild": "0.28.2",
     "markdownlint-cli2": "0.18.1",
