@@ -10,6 +10,9 @@ on:
 env:
   NX_DAEMON: 'false'
   NX_TUI: 'false'
+  NX_COMMIT_SHA: ${{ github.sha }}
+  NX_NO_CLOUD: 'true'
+  TRUSTED_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected }}
 
 permissions:
   contents: read
@@ -21,6 +24,10 @@ concurrency:
 jobs:
   foundations:
     name: Workspace and contract checks
+    # GitHub must restrict this environment to the main branch independently of this file.
+    environment: &ci-environment
+      name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && 'nx-cloud-main' || 'ci-untrusted' }}
+      deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -29,6 +36,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - &verify-sha
+        name: Verify Nx source revision
+        run: test "$(git rev-parse HEAD)" = "$NX_COMMIT_SHA"
 
       - name: Set up Node
         uses: actions/setup-node@v6
@@ -43,10 +54,16 @@ jobs:
         run: yarn install --immutable
 
       - name: Check workspace and packages
+        # PRs use the workspace default. Never fall back to that cache on main.
+        env: &nx-cache
+          NX_CLOUD_ACCESS_TOKEN: &nx-token ${{ env.TRUSTED_PUSH == 'true' && secrets.NX_CLOUD_ACCESS_TOKEN || '' }}
+          NX_NO_CLOUD: &no-cloud ${{ github.event_name != 'pull_request' && (env.TRUSTED_PUSH != 'true' || !secrets.NX_CLOUD_ACCESS_TOKEN) }}
         run: yarn nx run contract-checks:check
 
       - name: Enforce package compatibility and release intent
         env:
+          NX_CLOUD_ACCESS_TOKEN: *nx-token
+          NX_NO_CLOUD: *no-cloud
           GITHUB_TOKEN: ${{ github.token }}
           CONTRACTS_PR_TITLE: ${{ github.event.pull_request.title }}
           CONTRACTS_PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -65,6 +82,7 @@ jobs:
 
   packed-consumers:
     name: Packed consumers (Node ${{ matrix.node }})
+    environment: *ci-environment
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -74,6 +92,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - *verify-sha
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -81,6 +100,7 @@ jobs:
       - run: corepack enable
       - run: yarn install --immutable
       - run: yarn nx run-many -t build
+        env: *nx-cache
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node }}

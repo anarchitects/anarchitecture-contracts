@@ -19,6 +19,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Rebuild the signed revision without restoring PR or developer task output.
+  NX_NO_CLOUD: 'true'
+  NX_CLOUD_DISTRIBUTED_EXECUTION: 'false'
+  NX_SKIP_NX_CACHE: 'true'
   NX_DAEMON: 'false'
   NX_TUI: 'false'
 

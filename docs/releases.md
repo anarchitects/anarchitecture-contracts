@@ -166,6 +166,37 @@ Missing tags for known distributions require history reconciliation, never a
 fresh initial release. Fetch full tags before local checks. No distributions
 existed at this migration, so there is no grandfathered version exception here.
 
+## Nx Cloud cache access
+
+Keep the workspace default at **read-only**. The workspace ID in `nx.json`
+is public. Pull requests use that default without a token. Never publish,
+deploy or promote their build output. Manual CI runs use only the local cache.
+
+For CI on `main`, repository maintainers must keep the following controls together.
+
+1. Require pull requests for `main`. Only the verified `anarchitects-bot` GitHub
+   App is excepted from this rule for the existing signed release push.
+2. Restrict the GitHub Actions environment `nx-cloud-main` to the exact **branch**
+   `main`, with no tags or PR refs. Disable administrator bypass. Leave
+   `ci-untrusted` free of secrets. A workflow condition alone cannot protect
+   a secret from a same-repository PR that changes the workflow.
+3. In Nx Cloud **Settings → Access control**, create a workspace read-write
+   CI token. Save it as `NX_CLOUD_ACCESS_TOKEN` only in `nx-cloud-main`.
+   Keep it out of repository and organization secrets, files and logs.
+4. Verify a protected push and a pull request in both GitHub Actions and Nx
+   Cloud. Check the execution ID, checked-out SHA and author across both jobs
+   and matrix entries. Confirm only the protected push writes to the trusted
+   cache. Never print the token to check its presence.
+
+Only Nx steps on protected pushes to `main` receive the token. If protection
+or the secret is missing, these runs bypass Nx Cloud. Maintainers should
+recheck both settings before restoring remote reuse. Release and Publish
+stay off Nx Cloud to isolate signed and published artifacts. Publish also
+skips the local Nx task cache. Revisit these exclusions if runner isolation
+or the release process changes. The jobs use fresh GitHub-hosted runners.
+After a cache incident, run `yarn nx reset` in each persistent checkout,
+including on any persistent runners, before rebuilding.
+
 ## Workflow operation
 
 Use **Release (Manual)** on `main`. The job uses the dispatch's immutable SHA and requires Johan's approval in
